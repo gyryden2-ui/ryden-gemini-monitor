@@ -1,0 +1,90 @@
+<title>Ryden Gemini Monitor</title>
+<meta name="description" content="Cek dan pantau model Gemini pakai API key kamu.">
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<style>
+body{font-family:sans-serif;background:#111;color:#eee;padding:16px;max-width:600px;margin:auto}
+input,button{padding:10px;border-radius:8px;border:0;margin:4px 0}
+input{width:100%;box-sizing:border-box}
+button{background:#4f7cff;color:#fff}
+.card{background:#1d1d1d;padding:12px;border-radius:10px;margin:8px 0;word-break:break-word}
+</style>
+<h2>Ryden Gemini Monitor</h2>
+<input id="key" type="password" placeholder="API key Gemini">
+<button onclick="muat()">Muat model</button>
+<button onclick="cekSemua()">Cek semua</button>
+<div id="list"></div>
+<script>
+const API = 'https://generativelanguage.googleapis.com/v1beta/'
+const $ = id => document.getElementById(id)
+const head = () => ({ 'x-goog-api-key': $('key').value.trim(), 'Content-Type': 'application/json' })
+let models = []
+
+async function muat() {
+  $('list').textContent = 'Memuat...'
+  try {
+    const r = await fetch(API + 'models?pageSize=1000', { headers: head() })
+    const d = await r.json()
+    if (!r.ok) throw new Error(d.error.message)
+    models = d.models.filter(m => m.name.includes('gemini') &&
+      m.supportedGenerationMethods.includes('generateContent'))
+    $('list').innerHTML = models.map((m, i) =>
+      `<div class="card"><b>${m.name.replace('models/', '')}</b>
+      <div id="s${i}">Belum dicek</div>
+      <button onclick="cek(${i})">Cek</button></div>`).join('')
+  } catch (e) { $('list').textContent = 'Gagal: ' + e.message }
+}
+
+async function cek(i) {
+  const el = $('s' + i), mulai = Date.now()
+  el.textContent = 'Mengecek...'
+  try {
+    const r = await fetch(API + models[i].name + ':generateContent', {
+      method: 'POST', headers: head(),
+      body: JSON.stringify({ contents: [{ parts: [{ text: 'hai' }] }] })
+    })
+    const d = await r.json()
+    const status = r.ok ? '🟢 Aktif' : r.status === 429 ? '🟡 Kena limit'
+      : r.status === 503 ? '🟠 Lagi sibuk' : '🔴 Error ' + r.status
+    el.textContent = `${status} (${Date.now() - mulai} ms) ${r.ok ? '' : d.error.message.slice(0, 120)}`
+  } catch (e) { el.textContent = '🔴 ' + e.message }
+}
+
+async function cekSemua() {
+  for (let i = 0; i < models.length; i++) {
+    await cek(i)
+    await new Promise(ok => setTimeout(ok, 2000))
+  }
+}
+</script>
+<script>
+(() => {
+  if (document.getElementById('cariModel')) return;
+  const s = document.createElement('input');
+  s.id = 'cariModel';
+  s.type = 'search';
+  s.placeholder = '🔍 Search model...';
+  s.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;padding:14px;font-size:16px;border-radius:12px;border:1px solid #888;background:#fff;color:#000;z-index:9999';
+  document.body.appendChild(s);
+  document.body.style.paddingBottom = '80px';
+
+  const cocok = el => /gemini|gemma/i.test(el.textContent);
+  let list;
+  s.addEventListener('input', () => {
+    if (!list || !list.isConnected) {
+      let max = 2;
+      for (const el of document.querySelectorAll('body, body *:not(select)')) {
+        const n = [...el.children].filter(cocok).length;
+        if (n > max) { max = n; list = el; }
+      }
+    }
+    if (!list) return;
+    const q = s.value.toLowerCase().trim();
+    for (const item of list.children) {
+      item.style.display = item.textContent.toLowerCase().includes(q) ? '' : 'none';
+    }
+  });
+})();
+</script>
